@@ -21,3 +21,14 @@
 ## 签发与反馈
 
 `visit_waitlist` 是最终列表，`selection` 是给档案馆活动排班员的业务摘要。`rejected` 给出过滤原因汇总，未授权条目不参与候选统计。`binding` 记录目录、词典、限制和观测版本。上游换版后旧回执返回 `edition_changed`，客户端以新请求编号重新查询。反馈字段为 `request_id, action_id, kind, item_id, note`，同一 `action_id` 可安全重试。
+
+## 团体留位与改场仲裁（group_seating）
+
+检索链路只推荐场次、不锁定席位；团体真实留位由 `archivevisit.group_seating` 承担，与查询服务同进程、同数据库文件（`gs_` 前缀表）。完整规则见 [GROUP_SEATING.md](GROUP_SEATING.md)。
+
+- 入口：`POST /api/group/{setup,apply,batch,cancel,notify}`、`GET /api/group/receipt?request_id=…`、`GET /api/group/board`；同一组路由也挂在原入口前缀 `/api/visit/group/*` 下。CLI 为 `python3 -m archivevisit group {setup,apply,batch,receipt,cancel,notify,board,demo}`。
+- 申请文档：`request_id`（幂等键，同号同载荷重试返回 `duplicate` 回执，异载荷 409 `request_conflict`）、`group_id`、`party_size`（正整数）、`choices`（场次 id 有序列表，省略=全部场次）、`submitted_at`（Unix 秒）。批次文档为 `{"applications":[…]}`，在一个 `BEGIN IMMEDIATE` 事务内按 `(submitted_at, 批内位置)` 排序裁决，整批原子。
+- 回执：`status` 取 `waiting|held|notified|cancelled|rejected`；`current_session` 为团体当前场次与归属 `epoch`；`waitlist_positions` 给出各可去场次的候补位置；`decision` 含 `ruling`（`direct|relocated|waitlisted|rejected`）、`reason`、`moves[]`（`request_id,from_session,to_session,epoch`）与诊断 `details`；`assignment_history` 只追加。回读始终反映当前归属。
+- 撤单文档带 `cancel_id`（幂等）、`request_id` 与可选 `epoch/session_id`（所指归属）。记录指向旧世代/旧场次时结果为 `ignored_stale_assignment`，不释放当前新场留位；匹配当前归属才 `applied` 并释放，随后按 FIFO 直接递补该场候补。通知文档带 `notice_id`，`held → notified` 后团体锁定，挪位搜索不得移动 `notified` 团体。
+- 挪位计划为有界闭合 BFS：只移动 `held` 团体，落点须在其 `choices` 内且容量足够，步数不超过 `configs/policy.json` 的 `group_arbitration.max_relocation_moves`（默认 3）。找不到安全计划或预算不足时裁定 `waitlisted` 且不执行任何改场，原因码为 `no_safe_relocation_plan|rearrangement_chain_too_long|locked_or_rooted_blocker`。
+

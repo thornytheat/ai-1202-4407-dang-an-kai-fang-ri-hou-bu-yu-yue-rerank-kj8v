@@ -13,6 +13,7 @@
 | M5 特征兼容 | 按采样和到达双时点读取候补小时，并提供明确的目录兜底。 | observations | `src/archivevisit/wait_estimates/contracts.py` `src/archivevisit/wait_estimates/history.py` `src/archivevisit/wait_estimates/service.py` | `tests/test_wait_estimates.py` |
 | M6 业务裁决 | 按照目录、匹配证据和实测信号编排兼顾馆区分布和报名截止的候补名单。 | visit | `src/archivevisit/branch_balancing/contracts.py` `src/archivevisit/branch_balancing/selection.py` `src/archivevisit/branch_balancing/service.py` | `tests/test_branch_balancing.py` |
 | M7 签发和回读 | 生成兼顾馆区分布和报名截止的候补名单的可追溯摘要，根据实时生效版本校验反馈与回读。 | receipt、feedback | `src/archivevisit/waitlist_packet/contracts.py` `src/archivevisit/waitlist_packet/audit.py` `src/archivevisit/waitlist_packet/service.py` | `tests/test_waitlist_packet.py` |
+| M8 团体留位与改场仲裁 | 从原入口给团体实际留位，凭回执回读当前场次；并发抢最后一组座位最多一团留成；旧世代迟到撤单不放新场；通知团体锁定；有界挪位裁定与候补多场排序。 | group setup/apply/batch/receipt/cancel/notify/board/demo、`/api/group/*`、`/api/visit/group/*` | `src/archivevisit/group_seating/contracts.py` `src/archivevisit/group_seating/arbitration.py` `src/archivevisit/group_seating/store.py` `src/archivevisit/group_seating/service.py` `src/archivevisit/group_seating/narrative.py` | `tests/test_group_seating.py` |
 
 ## 边界与回归验证
 
@@ -28,5 +29,9 @@
 | TRAP-50 | 两个通道原始分数尺度不同 | 原始分值较大的路线盖过其他候选 | 按名次融合并用固定输入对账 | `src/archivevisit/session_finder/matching.py` | `tests/test_session_finder.py::TestRecall::test_reciprocal_rank_resists_raw_score_scale` |
 | TRAP-53 | 无关的长查询和当前请求混跑 | 跨请求状态影响当前分数 | 每个查询用自己的词集合与上下文 | `src/archivevisit/session_finder/service.py` | `tests/test_session_finder.py::TestRecall::test_prior_query_does_not_change_scores_for_current_request` |
 | TRAP-54 | 更新词典、目录或权限后继续使用旧回执 | 新版本仍返回旧候选或旧证据 | 为索引键和回执绑定上游版本 | `src/archivevisit/waitlist_packet/audit.py` | `tests/test_waitlist_packet.py::TestReceipt::test_stale_receipt_rejected_even_on_repeat` |
+| TRAP-61 | 两团同时提交争最后一组座位 | 两个事务都读到剩余 2 座而双重留位 | `BEGIN IMMEDIATE` 写事务串行化 + 批内按到达键排序，容量实时核算 | `src/archivevisit/group_seating/store.py` `src/archivevisit/group_seating/service.py` | `tests/test_group_seating.py::TestLastBlockRace::test_concurrent_http_style_submits_never_oversell_last_block` |
+| TRAP-62 | 改场后晚到的撤单仍按旧场释放席位 | 撤单不带归属世代，把新场留位误释放 | 撤单绑定 `epoch/session_id`，与当前归属不符只登记 `ignored_stale_assignment` | `src/archivevisit/group_seating/service.py` | `tests/test_group_seating.py::TestCancelAndPromotion::test_late_stale_cancel_after_move_keeps_new_session_hold` |
+| TRAP-63 | 仲裁把已通知入场的团体挪走 | 只看容量不看通知锁定状态 | 挪位候选仅限 `held`，`notified` 永不移动且计入锁定阻挡诊断 | `src/archivevisit/group_seating/arbitration.py` | `tests/test_group_seating.py::TestBoundedRelocation::test_notified_group_is_never_moved_even_when_it_has_alternatives` |
+| TRAP-64 | 一张新单引发无界改场链 | 搜索任意深度、搬动全部占位团 | BFS 最短闭合计划 + `max_relocation_moves/state_cap` 预算，越界即裁定不挪位并保留候补 | `src/archivevisit/group_seating/arbitration.py` | `tests/test_group_seating.py::TestBoundedRelocation::test_chain_beyond_budget_rules_no_move_and_keeps_board_unchanged` |
 
 版本、金额和数量均以响应中的来源数据复核。单候选倒排分数与解析式对账，放大一路分数后名次融合结果须保持稳定。

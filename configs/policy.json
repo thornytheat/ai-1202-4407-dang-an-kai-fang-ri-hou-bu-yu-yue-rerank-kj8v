@@ -24,5 +24,10 @@
   "collective_amount": false,
   "group_cap": 1,
   "repetition_penalty": 6,
-  "measurement_tolerance": 3
+  "measurement_tolerance": 3,
+  "group_arbitration": {
+    "max_relocation_moves": 3,
+    "search_state_cap": 4096,
+    "promote_on_cancel": true
+  }
 }

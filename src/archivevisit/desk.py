@@ -11,6 +11,7 @@ from .wait_estimates.service import WaitEstimatesObservations, freshness, select
 from .branch_balancing.service import BranchBalancingDeskDecision
 from .waitlist_packet.contracts import WaitlistPacketBinding
 from .waitlist_packet.service import WaitlistPacketReceipts
+from .group_seating.service import GroupSeatDesk
 
 
 
@@ -26,6 +27,8 @@ class VisitDesk:
         self.features = WaitEstimatesObservations(settings)
         self.decider = BranchBalancingDeskDecision(settings)
         self.receipts = WaitlistPacketReceipts(settings)
+        # 团体留位与改场仲裁与检索推荐共用同一个数据库文件与服务进程。
+        self.group_seats = GroupSeatDesk(path, settings, clock)
         self.experiments = None
         self.commands = {'stage': self.catalog.stage, 'publish': self.catalog.publish, 'restore': self.catalog.restore,
                          'lexicon': self.rewrite.update, 'restrictions': self.policies.update,

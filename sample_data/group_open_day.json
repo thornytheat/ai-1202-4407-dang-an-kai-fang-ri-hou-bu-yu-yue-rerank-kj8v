@@ -1,0 +1,80 @@
+{
+  "scenario": "档案开放日团体留位：最后一组座位争抢、改场后迟到撤单、通知锁定与有界挪位裁定",
+  "board": {
+    "sessions": [
+      {"session_id": "A", "title": "一号场·主展厅", "capacity": 6, "order": 1, "start_at": 1780000000},
+      {"session_id": "B", "title": "二号场·分馆", "capacity": 8, "order": 2, "start_at": 1780000600},
+      {"session_id": "C", "title": "三号场·特展厅", "capacity": 4, "order": 3, "start_at": 1780001200},
+      {"session_id": "D", "title": "四号场·多功能厅", "capacity": 4, "order": 4, "start_at": 1780001800}
+    ],
+    "groups": [
+      {"request_id": "G-LOCK", "group_id": "红领巾友好团", "party_size": 2, "choices": ["A"],
+       "submitted_at": 1780000100, "status": "notified", "session_id": "A", "epoch": 1,
+       "notice_id": "N-LOCK-SEED", "notified_at": 1780000200},
+      {"request_id": "G-A1", "group_id": "晨光中学团", "party_size": 2, "choices": ["A"],
+       "submitted_at": 1780000110, "status": "held", "session_id": "A", "epoch": 1},
+      {"request_id": "G-B1", "group_id": "职校参观团", "party_size": 4, "choices": ["B"],
+       "submitted_at": 1780000120, "status": "held", "session_id": "B", "epoch": 1},
+      {"request_id": "G-CHAIN", "group_id": "科协社团", "party_size": 2, "choices": ["C", "B"],
+       "submitted_at": 1780000130, "status": "held", "session_id": "C", "epoch": 1},
+      {"request_id": "G-C2", "group_id": "地方志馆团", "party_size": 2, "choices": ["C"],
+       "submitted_at": 1780000140, "status": "held", "session_id": "C", "epoch": 1},
+      {"request_id": "G-WAIT", "group_id": "社区学院团", "party_size": 2, "choices": ["C"],
+       "submitted_at": 1780000150, "status": "waiting"}
+    ]
+  },
+  "steps": [
+    {
+      "op": "batch",
+      "label": "两团同一时刻提交，争抢一号场仅剩的最后一组（2 座）座位",
+      "document": {
+        "applications": [
+          {"request_id": "G-RACE-1", "group_id": "竞逐一团", "party_size": 2, "choices": ["A"], "submitted_at": 1780001000},
+          {"request_id": "G-RACE-2", "group_id": "竞逐二团", "party_size": 2, "choices": ["A"], "submitted_at": 1780001000}
+        ]
+      }
+    },
+    {"op": "receipt", "request_id": "G-RACE-1", "label": "回执：竞逐一团是否留成"},
+    {"op": "receipt", "request_id": "G-RACE-2", "label": "回执：竞逐二团现在排到哪一场"},
+    {
+      "op": "notify",
+      "label": "竞逐一团留成后已通知入场，其一号场归属锁定",
+      "document": {"notice_id": "N-RACE1", "request_id": "G-RACE-1", "notified_at": 1780001100}
+    },
+    {
+      "op": "apply",
+      "label": "值班新单：实验小学团只接受已满员的三号场，系统裁定是否挪位",
+      "document": {"request_id": "G-NEW", "group_id": "实验小学团", "party_size": 2, "choices": ["C"], "submitted_at": 1780002000}
+    },
+    {"op": "receipt", "request_id": "G-NEW", "label": "回执：新单的实际留位结果与本次改场清单"},
+    {"op": "receipt", "request_id": "G-CHAIN", "label": "回执：科协社团改场后当前归属"},
+    {
+      "op": "cancel",
+      "label": "改场后晚到的撤单：仍指向科协社团在三号场的旧 epoch=1，不得释放二号场新留位",
+      "document": {"cancel_id": "C-STALE-CHAIN", "request_id": "G-CHAIN", "epoch": 1, "session_id": "C", "occurred_at": 1780002600, "note": "登记点迟到的旧场撤单记录"}
+    },
+    {"op": "receipt", "request_id": "G-CHAIN", "label": "回执：旧撤单被忽略后，二号场留位仍在"},
+    {
+      "op": "cancel",
+      "label": "当前归属的真实撤单：地方志馆团退出三号场，释放座位并触发候补递补",
+      "document": {"cancel_id": "C-OK-C2", "request_id": "G-C2", "epoch": 1, "session_id": "C", "occurred_at": 1780002800}
+    },
+    {"op": "receipt", "request_id": "G-WAIT", "label": "回执：候补的社区学院团是否递补进三号场"},
+    {
+      "op": "apply",
+      "label": "对照新单：机关事务团只认一号场；一号场被通知团体与无替代团体占满，裁定不挪位",
+      "document": {"request_id": "G-NEW2", "group_id": "机关事务团", "party_size": 2, "choices": ["A"], "submitted_at": 1780003000}
+    },
+    {"op": "receipt", "request_id": "G-NEW2", "label": "回执：对照新单进入一号场候补及排队位置"},
+    {"op": "board", "label": "最终座位板"}
+  ],
+  "expect": {
+    "G-RACE-1": {"final_status": "notified", "current_session": "A"},
+    "G-RACE-2": {"status": "waiting", "waitlist_positions": {"A": 1}},
+    "G-NEW": {"status": "held", "current_session": "C", "ruling": "relocated", "moves": [{"request_id": "G-CHAIN", "from_session": "C", "to_session": "B"}]},
+    "G-CHAIN": {"status": "held", "current_session": "B", "epoch": 2, "last_cancel_outcome": "ignored_stale_assignment"},
+    "G-C2": {"status": "cancelled", "last_cancel_outcome": "applied"},
+    "G-WAIT": {"status": "held", "current_session": "C", "epoch": 1},
+    "G-NEW2": {"status": "waiting", "waitlist_positions": {"A": 2}, "ruling": "waitlisted", "reason": "locked_or_rooted_blocker"}
+  }
+}

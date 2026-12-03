@@ -42,7 +42,13 @@ class Service(ThreadingHTTPServer):
     def routes(self):
         base = ['GET /healthz', 'GET /routes', f'POST {ROOT_ROUTE}', f'GET {ROOT_ROUTE}/receipt?request_id=…',
                 f'POST {ROOT_ROUTE}/feedback', 'GET /api/admin/editions']
-        return base + [f'POST /api/admin/{name}' for name in self.desk.commands]
+        group = ['POST /api/group/setup', 'POST /api/group/apply', 'POST /api/group/batch',
+                 'GET /api/group/receipt?request_id=…', 'POST /api/group/cancel',
+                 'POST /api/group/notify', 'GET /api/group/board',
+                 f'POST {ROOT_ROUTE}/group/apply', f'POST {ROOT_ROUTE}/group/batch',
+                 f'GET {ROOT_ROUTE}/group/receipt?request_id=…', f'POST {ROOT_ROUTE}/group/cancel',
+                 f'POST {ROOT_ROUTE}/group/notify', f'GET {ROOT_ROUTE}/group/board']
+        return base + group + [f'POST /api/admin/{name}' for name in self.desk.commands]
 
 
 class JSONHandler(BaseHTTPRequestHandler):
@@ -81,6 +87,33 @@ class JSONHandler(BaseHTTPRequestHandler):
         except (ValueError,RecursionError):
             raise Problem('invalid_json','could not read request as UTF-8 JSON',400) from None
 
+    def group_endpoint(self, registry, resource):
+        # 团体留位是值班台业务入口：沿用读者凭据（未配置密钥时为匿名 reader），
+        # 与 POST /api/visit 同一信任级别；管理类目录变更仍走 operator。
+        self.server.principal(self.headers.get('Authorization'))
+        if self.command == 'GET' and resource == 'board':
+            return registry.group_seats.board()
+        if self.command == 'GET' and resource == 'receipt':
+            query = parse_qs(urlsplit(self.path).query, strict_parsing=True, max_num_fields=8, keep_blank_values=True)
+            ids = query.get('request_id', ())
+            if len(ids) != 1:
+                raise Problem('invalid_request_id', 'receipt id required', 400)
+            return registry.group_seats.receipt(ids[0])
+        if self.command == 'POST':
+            body = self.payload()
+            match resource:
+                case 'setup':
+                    return registry.group_seats.setup(body)
+                case 'apply':
+                    return registry.group_seats.apply(body)
+                case 'batch':
+                    return registry.group_seats.apply_batch(body)
+                case 'cancel':
+                    return registry.group_seats.cancel(body)
+                case 'notify':
+                    return registry.group_seats.notify(body)
+        raise Problem('route_missing', 'follow GET /routes', 404)
+
     def dispatch(self):
         parsed = urlsplit(self.path)
         route = parsed.path
@@ -100,6 +133,10 @@ class JSONHandler(BaseHTTPRequestHandler):
         if self.command == 'GET' and endpoint == 'routes' and not section:
             return {'routes':self.server.routes()}
         prefix, _, resource = section.partition('/')
+        if endpoint == 'api' and prefix == 'group':
+            return self.group_endpoint(registry, resource)
+        if endpoint == 'api' and prefix == 'visit' and resource.startswith('group/'):
+            return self.group_endpoint(registry, resource[len('group/'):])
         if endpoint == 'api' and prefix == 'visit':
             principal = self.server.principal(auth)
             match self.command, resource:
